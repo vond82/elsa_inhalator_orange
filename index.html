@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inhalator">
+<title>Inhalator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231a73e8'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3E120%3C/text%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px; padding: 24px;
+    font-family: -apple-system, system-ui, Roboto, sans-serif;
+    background: #f4f6f8; color: #1b2733;
+  }
+  @media (prefers-color-scheme: dark) { body { background: #12181e; color: #e8edf1; } }
+  #count { font-size: 96px; font-weight: 700; line-height: 1; text-align: center; }
+  #count.low { color: #d93025; }
+  #label { font-size: 20px; opacity: .7; margin-top: 4px; text-align: center; }
+  #last { font-size: 16px; opacity: .7; min-height: 22px; text-align: center; }
+  #take {
+    width: min(86vw, 340px); height: min(86vw, 340px); border-radius: 50%;
+    border: 0; font-size: 34px; font-weight: 700; color: #fff; background: #1a73e8;
+    box-shadow: 0 8px 24px rgba(26,115,232,.35); touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #take:active { transform: scale(.97); }
+  .small { display: flex; gap: 12px; }
+  .small button {
+    padding: 12px 18px; border-radius: 10px; border: 1px solid #8895a1;
+    background: transparent; color: inherit; font-size: 16px;
+  }
+</style>
+</head>
+<body>
+  <div>
+    <div id="count">…</div>
+    <div id="label">doser kvar</div>
+  </div>
+  <button id="take">Tog en dos</button>
+  <div id="last"></div>
+  <div class="small">
+    <button id="undo">Ångra</button>
+    <button id="reset">Ny inhalator</button>
+  </div>
+
+<script>
+  // Klistra in webbapp-URL:en från Apps Script här (den som slutar på /exec)
+  const API = 'https://script.google.com/macros/s/AKfycbyLUcbMHpAkGsoQaCWDdVFGaq5bhEHsDZpPgEhauteA8QfbAyvOdrx0Iwu0W5Vg6jbtNg/exec';
+
+  const $ = id => document.getElementById(id);
+  let state = null;
+  let pending = 0;
+
+  try { state = JSON.parse(localStorage.getItem('inhalator')); } catch (e) {}
+
+  function fmt(iso) {
+    if (!iso) return '';
+    const d = new Date(iso), now = new Date();
+    const time = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+    const y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return 'Senast: idag ' + time;
+    if (d.toDateString() === y.toDateString()) return 'Senast: igår ' + time;
+    return 'Senast: ' + d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) + ' ' + time;
+  }
+
+  function render() {
+    if (!state) { $('count').textContent = '…'; return; }
+    $('count').textContent = state.left;
+    $('count').classList.toggle('low', state.left <= state.warn);
+    $('last').textContent = fmt(state.last);
+    try { localStorage.setItem('inhalator', JSON.stringify(state)); } catch (e) {}
+  }
+
+  function call(action) {
+    pending++;
+    return fetch(API + '?action=' + action)
+      .then(r => r.json())
+      .then(s => { pending--; if (pending === 0) { state = s; render(); } })
+      .catch(() => {
+        pending--;
+        $('last').textContent = 'Något gick fel, kontrollera nätet eller klaga till Patrik';
+        if (pending === 0) setTimeout(sync, 1500);
+      });
+  }
+
+  function sync() { if (pending === 0) call('state'); }
+
+  $('take').onclick = () => {
+    if (!state) return;
+    state.left = Math.max(0, state.left - state.perTap);
+    state.last = new Date().toISOString();
+    render();
+    call('take');
+  };
+
+  $('undo').onclick = () => {
+    if (!state) return;
+    state.left = Math.min(state.start, state.left + state.perTap);
+    render();
+    call('undo');
+  };
+
+  $('reset').onclick = () => {
+    if (!state) return;
+    if (!confirm('Bytt inhalator? Räknaren nollställs Camilla för fan!')) return;
+    state.left = state.start;
+    state.last = null;
+    render();
+    call('reset');
+  };
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+
+  render();
+  sync();
+</script>
+</body>
+</html>
